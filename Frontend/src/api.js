@@ -529,7 +529,7 @@ export async function generatePlan(input) {
 
   const data = await request('/plan', { method: 'POST', body: payload });
   return normalisePlan(data);
-}
+
 
 /**
  * PUT /profile — save the home setup for this anonymous user.
