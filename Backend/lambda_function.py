@@ -1,0 +1,122 @@
+home_id = str(body["home_id"]).strip()
+    if not home_id:
+        return _response(400, {"error": "'home_id' must be a non-empty string."})
+
+    try:
+        cut_hours = _get_float(body["cut_hours"], "cut_hours", min_value=0, max_value=72)
+        phone_battery = _get_float(body["phone_battery"], "phone_battery", min_value=0, max_value=100)
+    except ValueError as exc:
+        return _response(400, {"error": str(exc)})
+
+    appliances = body["appliances"]
+    if not isinstance(appliances, list):
+        return _response(400, {"error": "'appliances' must be a list of strings (e.g. [\"fan\", \"router\"])."})
+
+    # Clean appliances: keep only non-empty strings
+    appliances = [str(a).strip() for a in appliances if str(a).strip()]
+
+    # --- Call Bedrock for the plan ---
+    plan_result = _call_bedrock_for_plan(home_id, cut_hours, phone_battery, appliances)
+
+    # --- Save to DynamoDB (best-effort; never crash the app) ---
+    try:
+        request_data = {
+            "home_id": home_id,
+            "cut_hours": cut_hours,
+            "phone_battery": phone_battery,
+            "appliances": appliances,
+        }
+        _save_plan_to_dynamodb(home_id, request_data, plan_result)
+    except Exception as exc:
+        # IMPORTANT: Do not fail the request if DynamoDB save fails.
+        print(f"Warning: failed to save to DynamoDB: {exc}")
+        print(traceback.format_exc())
+
+    return _response(200, plan_result)
+
+
+def handle_meter(body):
+    """Handle the 'meter' action: validate input, compute, return result."""
+    required = ["previous_reading", "current_reading", "free_units"]
+    for field in required:
+        if field not in body:
+            return _response(400, {"error": f"Missing required field: '{field}'."})
+
+    try:
+        result = check_meter(
+            previous_reading=body["previous_reading"],
+            current_reading=body["current_reading"],
+            free_units=body["free_units"],
+        )
+    except ValueError as exc:
+        return _response(400, {"error": str(exc)})
+
+    return _response(200, result)
+
+
+# --- Main Lambda entry point ---
+
+def lambda_handler(event, context):
+    """
+    Main entry point for AWS Lambda.
+
+    Expects a JSON body with an "action" field:
+      - "plan"  -> power-cut plan (uses Bedrock)
+      - "meter" -> meter reading check (pure Python)
+
+    Also handles CORS preflight (OPTIONS) requests.
+    """
+    # Handle CORS preflight
+    http_method = ""
+    if isinstance(event, dict):
+        # Function URL / HTTP API style
+        http_method = (
+            event.get("requestContext", {}).get("http", {}).get("method", "")
+            or event.get("httpMethod", "")
+        ).upper()
+
+    if http_method == "OPTIONS":
+        return {"statusCode": 200, "headers": CORS_HEADERS, "body": ""}
+
+    # Parse the incoming body
+    body = _parse_body(event)
+
+    if body == "__INVALID_JSON__":
+        return _response(400, {"error": "Invalid JSON in request body."})
+
+    if not isinstance(body, dict) or not body:
+        return _response(
+            400,
+            {
+                "error": "Request body must be a JSON object with an 'action' field.",
+                "example_plan": {
+                    "action": "plan",
+                    "home_id": "demo",
+                    "cut_hours": 4,
+                    "phone_battery": 30,
+                    "appliances": ["geyser", "router", "fan"],
+                },
+                "example_meter": {
+                    "action": "meter",
+                    "previous_reading": 1200,
+                    "current_reading": 1290,
+                    "free_units": 125,
+                },
+            },
+        )
+
+    action = str(body.get("action", "")).strip().lower()
+
+    if action == "plan":
+        return handle_plan(body)
+    elif action == "meter":
+        return handle_meter(body)
+    else:
+        return _response(
+            400,
+            {
+                "error": "Unknown or missing 'action'. Use 'plan' or 'meter'.",
+                "allowed_actions": ["plan", "meter"],
+            },
+        )
+        

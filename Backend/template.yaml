@@ -1,0 +1,82 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Bijli Gayi - Power-cut helper app backend.
+  Lambda + Function URL + DynamoDB + Amazon Bedrock (Nova Lite).
+
+# You can override these at deploy time with: sam deploy --parameter-overrides ModelId=...
+Parameters:
+  ModelId:
+    Type: String
+    Default: amazon.nova-lite-v1:0
+    Description: Bedrock model ID to use for the power-cut plan.
+
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: 256
+    Runtime: python3.12
+
+Resources:
+  # --- DynamoDB table to store plan requests per home ---
+  HomesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: Homes
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: home_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: home_id
+          KeyType: HASH
+
+  # --- Lambda function ---
+  BijliGayiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: bijli-gayi-backend
+      CodeUri: .
+      Handler: lambda_function.lambda_handler
+      Description: Handles power-cut plans (Bedrock) and meter checks.
+      Environment:
+        Variables:
+          MODEL_ID: !Ref ModelId
+          TABLE_NAME: !Ref HomesTable
+      Policies:
+        # Allow writing/reading items in the Homes table
+        - DynamoDBCrudPolicy:
+            TableName: !Ref HomesTable
+        # Allow calling the Bedrock model
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource:
+                # Allow invoking the configured model in this region/account.
+                # Using wildcard for account to keep template portable.
+                - !Sub "arn:aws:bedrock:${AWS::Region}::foundation-model/*"
+      # Function URL = a simple HTTPS endpoint (no API Gateway needed)
+      FunctionUrlConfig:
+        AuthType: NONE
+        Cors:
+          AllowOrigins:
+            - "*"
+          AllowHeaders:
+            - "Content-Type"
+          AllowMethods:
+            - "GET"
+            - "POST"
+
+Outputs:
+  FunctionUrl:
+    Description: "HTTPS endpoint for the Bijli Gayi backend"
+    Value: !GetAtt BijliGayiFunctionUrl.FunctionUrl
+
+  FunctionArn:
+    Description: "Lambda function ARN"
+    Value: !GetAtt BijliGayiFunction.Arn
+
+  HomesTableName:
+    Description: "DynamoDB table name"
+    Value: !Ref HomesTable
