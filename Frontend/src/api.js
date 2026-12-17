@@ -510,7 +510,7 @@ export async function generatePlan(input) {
 
   // Match the Python Lambda request format
   const backendPayload = {
-    action: "plan",
+    action: 'plan',
     home_id: payload.userId,
     cut_hours: payload.durationHours,
     phone_battery: payload.phoneBattery,
@@ -518,19 +518,12 @@ export async function generatePlan(input) {
   };
 
   // Lambda uses one endpoint, not /plan
-  const data = await request("", {
-    method: "POST",
+  const data = await request('', {
+    method: 'POST',
     body: backendPayload,
   });
-
   return normalisePlan(data);
 }
- 
-
-  const data = await request('/plan', { method: 'POST', body: payload });
-  return normalisePlan(data);
-
-
 
 /**
  * PUT /profile — save the home setup for this anonymous user.
