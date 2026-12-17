@@ -531,6 +531,7 @@ export async function generatePlan(input) {
   return normalisePlan(data);
 
 
+
 /**
  * PUT /profile — save the home setup for this anonymous user.
  * Demo mode: saves to localStorage.
