@@ -504,10 +504,28 @@ export async function generatePlan(input) {
   const payload = sanitisePlanInput(input);
 
   if (isMockMode) {
-    // Simulate realistic loading so the UI's loading state is exercised.
     await wait(800 + Math.random() * 600);
     return buildMockPlan(payload);
   }
+
+  // Match the Python Lambda request format
+  const backendPayload = {
+    action: "plan",
+    home_id: payload.userId,
+    cut_hours: payload.durationHours,
+    phone_battery: payload.phoneBattery,
+    appliances: payload.appliances,
+  };
+
+  // Lambda uses one endpoint, not /plan
+  const data = await request("", {
+    method: "POST",
+    body: backendPayload,
+  });
+
+  return normalisePlan(data);
+}
+ 
 
   const data = await request('/plan', { method: 'POST', body: payload });
   return normalisePlan(data);
