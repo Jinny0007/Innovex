@@ -115,12 +115,49 @@ def _call_gemini_for_plan(home_id, cut_hours, phone_battery, appliances):
 
 
 def _build_frontend_plan(ai_result, phone_battery):
-    """Shape the AI result for the frontend."""
-    plan = dict(ai_result)
-    plan["phone_battery"] = phone_battery
-    plan["generated_at"] = datetime.now(timezone.utc).isoformat()
-    return plan
+    """Convert Gemini's {plan, phone_lasts_hours, tips} into the shape the frontend expects."""
+    # If the model already returned the frontend shape, pass it through
+    if isinstance(ai_result.get("actions"), list) and ai_result["actions"]:
+        return ai_result
 
+    steps = ai_result.get("plan") or []
+    if not isinstance(steps, list):
+        steps = [str(steps)]
+    tips = ai_result.get("tips") or []
+    if not isinstance(tips, list):
+        tips = [str(tips)]
+
+    actions = []
+    for i, step in enumerate(steps[:6]):
+        title = str(step).strip()
+        if not title:
+            continue
+        impact = "High" if i < 2 else ("Medium" if i < 4 else "Low")
+        actions.append({
+            "rank": len(actions) + 1,
+            "title": title,
+            "reason": "",
+            "impact": impact,
+        })
+
+    try:
+        hours = float(ai_result.get("phone_lasts_hours", 0))
+    except (TypeError, ValueError):
+        hours = 0.0
+    hours = max(hours, 0.0)
+
+    explanation = " ".join(str(t).strip() for t in tips if str(t).strip())
+
+    return {
+        "actions": actions,
+        "estimates": {
+            "phoneHoursMin": round(hours * 0.8, 1),
+            "phoneHoursMax": round(hours * 1.2, 1),
+            "wifiHoursMin": 0,
+            "wifiHoursMax": 1,
+        },
+        "explanation": explanation,
+    }
 
 def _save_plan_to_dynamodb(home_id, request_data, plan_result):
     """Best-effort save. Does nothing if TABLE_NAME is not set."""
