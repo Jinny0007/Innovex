@@ -1,3 +1,38 @@
+import os
+import json
+import base64
+import traceback
+from datetime import datetime, timezone
+from decimal import Decimal
+
+import boto3
+from google import genai
+from google.genai import types
+
+from botocore.exceptions import ClientError
+from prompts import SYSTEM_PROMPT, build_user_prompt
+from meter import check_meter
+
+
+# GEMINI CONFIGURATION
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
+
+GEMINI_MODEL = os.environ.get(
+    "GEMINI_MODEL",
+    "gemini-2.5-flash"
+)
+
+client = genai.Client(api_key=GEMINI_API_KEY)
+
+
+# DYNAMODB CONFIGURATION
+TABLE_NAME = os.environ.get("TABLE_NAME", "")
+
+dynamodb = boto3.resource("dynamodb")
+
+table = dynamodb.Table(TABLE_NAME) if TABLE_NAME else None
+
+
 home_id = str(body["home_id"]).strip()
     if not home_id:
         return _response(400, {"error": "'home_id' must be a non-empty string."})
@@ -36,6 +71,90 @@ plan_result = _call_gemini_for_plan(
 
     return _response(200, plan_result)
 
+def handle_plan(body):
+    required = [
+        "home_id",
+        "cut_hours",
+        "phone_battery",
+        "appliances"
+    ]
+
+    for field in required:
+        if field not in body:
+            return _response(400, {
+                "error": f"Missing required field: {field}"
+            })
+
+    home_id = str(body["home_id"]).strip()
+
+    if not home_id:
+        return _response(400, {
+            "error": "home_id cannot be empty"
+        })
+
+    try:
+        cut_hours = _get_float(
+            body["cut_hours"], "cut_hours", 0, 72
+        )
+
+        phone_battery = _get_float(
+            body["phone_battery"], "phone_battery", 0, 100
+        )
+
+    except ValueError as exc:
+        return _response(400, {"error": str(exc)})
+
+    appliances = body["appliances"]
+
+    if not isinstance(appliances, list):
+        return _response(400, {
+            "error": "appliances must be a list"
+        })
+
+    appliances = [
+        str(a).strip()
+        for a in appliances
+        if str(a).strip()
+    ]
+
+    try:
+        ai_result = _call_gemini_for_plan(
+            home_id,
+            cut_hours,
+            phone_battery,
+            appliances
+        )
+
+        plan_result = _build_frontend_plan(
+            ai_result,
+            phone_battery
+        )
+
+    except Exception as exc:
+        print("Gemini error:", str(exc))
+        print(traceback.format_exc())
+
+        return _response(502, {
+            "error": "Could not generate power-cut plan."
+        })
+
+    request_data = {
+        "home_id": home_id,
+        "cut_hours": cut_hours,
+        "phone_battery": phone_battery,
+        "appliances": appliances
+    }
+
+    try:
+        _save_plan_to_dynamodb(
+            home_id,
+            request_data,
+            plan_result
+        )
+    except Exception as exc:
+        print("DynamoDB warning:", str(exc))
+
+    return _response(200, plan_result)
 
 def handle_meter(body):
     """Handle the 'meter' action: validate input, compute, return result."""
