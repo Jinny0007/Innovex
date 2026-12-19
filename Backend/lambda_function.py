@@ -31,6 +31,26 @@ TABLE_NAME = os.environ.get("TABLE_NAME", "")
 dynamodb = boto3.resource("dynamodb")
 
 table = dynamodb.Table(TABLE_NAME) if TABLE_NAME else None
+CORS_HEADERS = {
+    "Content-Type": "application/json",
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "*",
+    "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+}
+
+
+def _get_float(value, name, min_value=None, max_value=None):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a number.")
+
+    if min_value is not None and number < min_value:
+        raise ValueError(f"{name} must be at least {min_value}.")
+    if max_value is not None and number > max_value:
+        raise ValueError(f"{name} must be at most {max_value}.")
+
+    return number
 def _parse_body(event):
     """Get the JSON body from an API Gateway/Function URL event or a direct test event."""
     body = event.get("body", event)
