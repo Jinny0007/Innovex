@@ -83,6 +83,61 @@ def _json_default(obj):
         return float(obj)
     raise TypeError(f"Not JSON serializable: {type(obj)}")
 
+
+def _call_gemini_for_plan(home_id, cut_hours, phone_battery, appliances):
+    """Ask Gemini for a power-cut plan and return it as a dict."""
+    if not GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY is not set.")
+
+    user_prompt = build_user_prompt(home_id, cut_hours, phone_battery, appliances)
+
+    response = client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=user_prompt,
+        config=types.GenerateContentConfig(
+            system_instruction=SYSTEM_PROMPT,
+            response_mime_type="application/json",
+            temperature=0.3,
+        ),
+    )
+
+    text = (response.text or "").strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        if text.lower().startswith("json"):
+            text = text[4:]
+        text = text.strip()
+
+    result = json.loads(text)
+    if not isinstance(result, dict):
+        raise ValueError("Gemini did not return a JSON object.")
+    return result
+
+
+def _build_frontend_plan(ai_result, phone_battery):
+    """Shape the AI result for the frontend."""
+    plan = dict(ai_result)
+    plan["phone_battery"] = phone_battery
+    plan["generated_at"] = datetime.now(timezone.utc).isoformat()
+    return plan
+
+
+def _save_plan_to_dynamodb(home_id, request_data, plan_result):
+    """Best-effort save. Does nothing if TABLE_NAME is not set."""
+    if table is None:
+        return
+
+    item = {
+        "home_id": home_id,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "request": request_data,
+        "plan": plan_result,
+    }
+    # DynamoDB needs Decimal instead of float
+    item = json.loads(json.dumps(item), parse_float=Decimal)
+    table.put_item(Item=item)
+
+    
 def handle_plan(body):
     required = [
         "home_id",
