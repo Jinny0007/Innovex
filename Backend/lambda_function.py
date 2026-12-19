@@ -31,45 +31,37 @@ TABLE_NAME = os.environ.get("TABLE_NAME", "")
 dynamodb = boto3.resource("dynamodb")
 
 table = dynamodb.Table(TABLE_NAME) if TABLE_NAME else None
+def _parse_body(event):
+    """Get the JSON body from an API Gateway/Function URL event or a direct test event."""
+    body = event.get("body", event)
+
+    if isinstance(body, str):
+        if event.get("isBase64Encoded"):
+            body = base64.b64decode(body).decode("utf-8")
+        body = json.loads(body) if body.strip() else {}
+
+    return body if isinstance(body, dict) else {}
+def _json_default(obj):
+    if isinstance(obj, Decimal):
+        return float(obj)
+    raise TypeError(f"Not JSON serializable:{type(obj)}")  
+def _response(status_code, payload):
+        return {
+            "statusCode": status_code,
+            "headers": {
+            "Content-Type": "application/json",
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Headers": "*",
+            "Access-Control-Allow-Methods": "OPTIONS,POST",
+        },
+        "body": json.dumps(payload, default=_json_default),
+    }
 
 
-home_id = str(body["home_id"]).strip()
-    if not home_id:
-        return _response(400, {"error": "'home_id' must be a non-empty string."})
-
-    try:
-        cut_hours = _get_float(body["cut_hours"], "cut_hours", min_value=0, max_value=72)
-        phone_battery = _get_float(body["phone_battery"], "phone_battery", min_value=0, max_value=100)
-    except ValueError as exc:
-        return _response(400, {"error": str(exc)})
-
-    appliances = body["appliances"]
-    if not isinstance(appliances, list):
-        return _response(400, {"error": "'appliances' must be a list of strings (e.g. [\"fan\", \"router\"])."})
-
-    # Clean appliances: keep only non-empty strings
-    appliances = [str(a).strip() for a in appliances if str(a).strip()]
-
-
-   # --- Call Gemini for the plan ---
-plan_result = _call_gemini_for_plan(
-    home_id, cut_hours, phone_battery, appliances
-)
-    # --- Save to DynamoDB (best-effort; never crash the app) ---
-    try:
-        request_data = {
-            "home_id": home_id,
-            "cut_hours": cut_hours,
-            "phone_battery": phone_battery,
-            "appliances": appliances,
-        }
-        _save_plan_to_dynamodb(home_id, request_data, plan_result)
-    except Exception as exc:
-        # IMPORTANT: Do not fail the request if DynamoDB save fails.
-        print(f"Warning: failed to save to DynamoDB: {exc}")
-        print(traceback.format_exc())
-
-    return _response(200, plan_result)
+def _json_default(obj):
+    if isinstance(obj, Decimal):
+        return float(obj)
+    raise TypeError(f"Not JSON serializable: {type(obj)}")
 
 def handle_plan(body):
     required = [
