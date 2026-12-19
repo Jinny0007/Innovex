@@ -15,9 +15,11 @@ home_id = str(body["home_id"]).strip()
     # Clean appliances: keep only non-empty strings
     appliances = [str(a).strip() for a in appliances if str(a).strip()]
 
-    # --- Call Bedrock for the plan ---
-    plan_result = _call_bedrock_for_plan(home_id, cut_hours, phone_battery, appliances)
 
+   # --- Call Gemini for the plan ---
+plan_result = _call_gemini_for_plan(
+    home_id, cut_hours, phone_battery, appliances
+)
     # --- Save to DynamoDB (best-effort; never crash the app) ---
     try:
         request_data = {
