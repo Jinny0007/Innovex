@@ -1,61 +1,76 @@
-Bijli Gayi – Backend
+# Bijli Gayi – Backend
+
 A small Python backend for Bijli Gayi, a power-cut helper app for Indian homes.
 
 It exposes one Lambda endpoint (via a Lambda Function URL) that supports two actions:
 
-plan – takes a power-cut situation and asks Amazon Bedrock to suggest what to switch off first, how long the phone/Wi‑Fi might last, and practical tips.
-meter – does simple meter math (no AI) to show units used and free units left.
-Plans are saved to a DynamoDB table (Homes) keyed by home_id. Saving is best-effort and never crashes the app.
+- **`plan`**: takes a power-cut situation and asks the **Google Gemini API** to suggest what to switch off first, how long the phone/Wi-Fi might last, and practical tips.
+- **`meter`**: does simple meter math (no AI) to show units used and free units left.
 
-Tech
-Python 3.12 (AWS Lambda)
-AWS SAM for deployment
-Amazon Bedrock Converse API (default model: amazon.nova-lite-v1:0, configurable via MODEL_ID)
-DynamoDB table: Homes
-Region: ap-south-1 (Mumbai)
-Files
+Plans are saved to a DynamoDB table (`Homes`) keyed by `home_id`. Saving is best-effort and never crashes the app.
+
+## Tech
+
+- Python 3.12 (AWS Lambda)
+- AWS SAM for deployment
+- Google Gemini API (default model: `gemini-2.5-flash`, configurable via `GEMINI_MODEL`)
+- DynamoDB table: `Homes`
+- Region: `ap-south-1` (Mumbai)
+
+## Files
+
+```text
 backend/
-  lambda_function.py   # Lambda handler (routes actions, CORS, validation, Bedrock call, DynamoDB save)
+  lambda_function.py   # Lambda handler (routes actions, CORS, validation, Gemini call, DynamoDB save)
   prompts.py           # System prompt + user prompt builder for the AI
   meter.py             # Plain Python meter calculation logic
-  local_test.py        # Local test runner (mocks Bedrock + DynamoDB, no AWS needed)
-  requirements.txt     # Python dependency (boto3)
+  local_test.py        # Local test runner (mocks Gemini + DynamoDB, no AWS needed)
+  requirements.txt     # Python dependencies
   template.yaml        # AWS SAM template (Lambda + Function URL + DynamoDB)
   README.md            # This file
-Prerequisites
-Python 3.12+
-(For deploy) AWS SAM CLI and AWS credentials configured
-(For real AI calls) Access to Amazon Bedrock and the amazon.nova-lite-v1:0 model in ap-south-1
-No API keys are hard-coded. The code uses boto3, which picks up credentials from the environment / IAM role.
+```
 
-Run locally (no AWS needed)
-The local test script mocks Bedrock and DynamoDB, so it works without any AWS credentials:
+## Prerequisites
 
+- Python 3.12+
+- A **Gemini API key** from [Google AI Studio](https://aistudio.google.com/apikey) (for real AI calls)
+- (For deploy) AWS SAM CLI and AWS credentials configured
+
+No API keys are hard-coded. The Gemini key is read from the `GEMINI_API_KEY` environment variable. AWS access (DynamoDB, deployment) uses `boto3` credentials from the environment / IAM role.
+
+## Run locally (no AWS or Gemini key needed)
+
+The local test script mocks Gemini and DynamoDB, so it works without any credentials:
+
+```bash
 cd backend
 python local_test.py
+```
+
 You should see the sample plan and meter responses and a SUMMARY with all tests passing.
 
-Try the meter logic directly
+### Try the meter logic directly
+
+```bash
 cd backend
 python -c "from meter import check_meter; print(check_meter(1200, 1290, 125))"
-Invoke the handler locally (with mocks) from Python
-import lambda_function
+```
 
-# Mock the clients so no AWS is needed (see local_test.py for full mock classes)
-class FakeBedrock:
-    def converse(self, **kw):
-        return {"output": {"message": {"content": [{"text": '{"plan":["Turn off geyser"],"phone_lasts_hours":5,"tips":["Use battery saver"]}'}]}}}
-class FakeTable:
-    def put_item(self, Item): print("saved", Item)
+### Try real Gemini calls locally (optional)
 
-lambda_function._bedrock_client = FakeBedrock()
-lambda_function._dynamodb_table = FakeTable()
+```bash
+cd backend
+export GEMINI_API_KEY="your-key-here"      # Windows PowerShell: $env:GEMINI_API_KEY="your-key-here"
+pip install -r requirements.txt
+```
 
-event = {"action": "plan", "home_id": "demo", "cut_hours": 4, "phone_battery": 30, "appliances": ["geyser", "router", "fan"]}
-print(lambda_function.lambda_handler(event, None))
-Deploy to AWS (SAM)
-Make sure your AWS credentials are configured and you have Bedrock model access in ap-south-1.
+Then call `lambda_function.lambda_handler(event, None)` from Python with a `plan` event. Saving to DynamoDB is best-effort, so it is skipped silently if AWS credentials are not set up.
 
+## Deploy to AWS (SAM)
+
+Make sure your AWS credentials are configured and you have your Gemini API key ready.
+
+```bash
 cd backend
 
 # Build
@@ -63,24 +78,41 @@ sam build
 
 # Deploy (guided the first time)
 sam deploy --guided --region ap-south-1
-During --guided deploy, accept the defaults. Suggested answers:
+```
 
-Stack Name: bijli-gayi-backend
-Region: ap-south-1
-Parameter ModelId: amazon.nova-lite-v1:0 (default)
-Confirm changes before deploy: Y
-Allow SAM CLI IAM role creation: Y
-Save arguments to samconfig.toml: Y
-After deploy, SAM prints the FunctionUrl output. That's your endpoint.
+During `--guided` deploy, suggested answers:
 
-Subsequent deploys
+- **Stack Name:** `bijli-gayi-backend`
+- **Region:** `ap-south-1`
+- **Parameter GeminiApiKey:** paste your Gemini API key
+- **Parameter GeminiModel:** `gemini-2.5-flash` (default)
+- **Confirm changes before deploy:** Y
+- **Allow SAM CLI IAM role creation:** Y
+- **Save arguments to samconfig.toml:** **N** (so your API key is not saved to disk or committed to GitHub)
+
+After deploy, SAM prints the `FunctionUrl` output. That's your endpoint.
+
+### Subsequent deploys
+
+```bash
 sam build && sam deploy
-API
-The endpoint accepts POST requests with a JSON body. The action field selects the operation.
+```
 
-1. Power-cut plan (AI)
-Request
+If you skipped saving arguments, pass the key again:
 
+```bash
+sam deploy --parameter-overrides GeminiApiKey="your-key-here"
+```
+
+## API
+
+The endpoint accepts `POST` requests with a JSON body. The `action` field selects the operation.
+
+### 1. Power-cut plan (AI)
+
+**Request**
+
+```bash
 curl -X POST "<FUNCTION_URL>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -90,8 +122,11 @@ curl -X POST "<FUNCTION_URL>" \
     "phone_battery": 30,
     "appliances": ["geyser", "router", "fan"]
   }'
-Response (200)
+```
 
+**Response (200)**
+
+```json
 {
   "plan": [
     "Turn off the geyser first - it uses the most power.",
@@ -104,11 +139,15 @@ Response (200)
     "Keep a torch handy."
   ]
 }
-The model is prompted to return JSON only. If the model response can't be parsed, the Lambda returns a safe fallback plan (so the app never breaks).
+```
 
-2. Meter check (no AI)
-Request
+The model is prompted to return JSON only. If the Gemini call fails or the response can't be parsed, the Lambda returns a safe fallback plan (so the app never breaks).
 
+### 2. Meter check (no AI)
+
+**Request**
+
+```bash
 curl -X POST "<FUNCTION_URL>" \
   -H "Content-Type: application/json" \
   -d '{
@@ -117,28 +156,47 @@ curl -X POST "<FUNCTION_URL>" \
     "current_reading": 1290,
     "free_units": 125
   }'
-Response (200)
+```
 
+**Response (200)**
+
+```json
 {
   "units_used": 90,
   "free_units_left": 35,
   "over_limit": false,
   "message": "You used 90 units. You still have 35 free units left. You are within your free limit."
 }
-Error responses
-Bad or missing input returns HTTP 400 with a clear message:
+```
 
+### Error responses
+
+Bad or missing input returns HTTP `400` with a clear message:
+
+```json
 { "error": "Missing required field: 'cut_hours'." }
+```
+
 Unknown action:
 
+```json
 { "error": "Unknown or missing 'action'. Use 'plan' or 'meter'.", "allowed_actions": ["plan", "meter"] }
-Configuration (environment variables)
-Variable	Default	Description
-MODEL_ID	amazon.nova-lite-v1:0	Bedrock model ID used for plans
-TABLE_NAME	Homes	DynamoDB table name
-AWS_REGION	ap-south-1 (fallback)	AWS region (Lambda sets this automatically)
-Notes
-CORS is enabled (*) so a browser frontend can call the Function URL directly.
-DynamoDB save is wrapped in try/except so a DB issue never breaks the plan response.
-No secrets in code. Credentials come from the Lambda execution role / your local AWS config.
-The Function URL is created with AuthType: NONE for easy demo use. For production, add authentication (IAM or a custom authorizer) in front of it.
+```
+
+## Configuration (environment variables)
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | none (required for `plan`) | Google Gemini API key |
+| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model used for plans |
+| `TABLE_NAME` | `Homes` | DynamoDB table name |
+| `AWS_REGION` | `ap-south-1` (fallback) | AWS region (Lambda sets this automatically) |
+
+## Notes
+
+- CORS is enabled (`*`) so a browser frontend can call the Function URL directly.
+- DynamoDB save is wrapped in `try/except` so a DB issue never breaks the plan response.
+- **Never commit your Gemini API key.** Add `.env` and `samconfig.toml` to `.gitignore`. For production, store the key in AWS Secrets Manager or SSM Parameter Store instead of a plain Lambda environment variable.
+- The Function URL is created with `AuthType: NONE` for easy demo use. For production, add authentication (IAM or a custom authorizer) and rate limiting so nobody can use up your Gemini quota.
+- Gemini free-tier limits apply. If you hit them, the app returns the fallback plan.
+-
