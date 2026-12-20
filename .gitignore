@@ -25,3 +25,13 @@ Thumbs.db
 
 # Misc
 *.local
+
+# Python
+__pycache__/
+*.py[cod]
+.vnev/
+# AWS CLI installer
+# AWS SAM build files
+.aws-sam/
+awscliv2.zip
+aws/

@@ -518,7 +518,7 @@ export async function generatePlan(input) {
   };
 
   // Lambda uses one endpoint, not /plan
-  const data = await request('', {
+  const data = await request('/suggest', {
     method: 'POST',
     body: backendPayload,
   });

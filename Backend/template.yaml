@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >
   Bijli Gayi - Power-cut helper app backend.
-  Lambda + Function URL + DynamoDB + Amazon Bedrock (Nova Lite).
+  Lambda + Function URL + API Gateway HTTP API + DynamoDB + Amazon Bedrock (Nova Lite).
 
 # You can override these at deploy time with: sam deploy --parameter-overrides ModelId=...
 Parameters:
@@ -30,6 +30,21 @@ Resources:
       KeySchema:
         - AttributeName: home_id
           KeyType: HASH
+
+  # --- API Gateway HTTP API (gives an execute-api URL for the hackathon) ---
+  BijliApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: prod
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowHeaders:
+          - "Content-Type"
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
 
   # --- Lambda function ---
   BijliGayiFunction:
@@ -68,10 +83,29 @@ Resources:
             - "GET"
             - "POST"
 
+      # API Gateway routes. The Lambda handles both routes with the "action" field.
+      Events:
+        RootRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: BijliApi
+            Path: /
+            Method: ANY
+        ProxyRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: BijliApi
+            Path: /{proxy+}
+            Method: ANY
+
 Outputs:
   FunctionUrl:
-    Description: "HTTPS endpoint for the Bijli Gayi backend"
+    Description: "Lambda Function URL endpoint for the Bijli Gayi backend"
     Value: !GetAtt BijliGayiFunctionUrl.FunctionUrl
+
+  ApiUrl:
+    Description: "API Gateway HTTP API endpoint for the Bijli Gayi backend"
+    Value: !Sub "https://${BijliApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
 
   FunctionArn:
     Description: "Lambda function ARN"
