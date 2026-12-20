@@ -1,14 +1,54 @@
-
 import json
+import os
 from unittest.mock import MagicMock, patch
 
+# Dummy key so the module can import without a real Gemini key
+os.environ.setdefault("GEMINI_API_KEY", "test-key")
+
 import lambda_function
+
+# Names the Gemini client might have in lambda_function.py.
+# The first one that exists is mocked. Add yours here if it differs.
+GEMINI_CLIENT_NAMES = (
+    "gemini_client",
+    "gemini",
+    "genai_client",
+    "client",
+)
 
 
 def print_result(name, response):
     print(f"\n{name}")
     print("Status:", response.get("statusCode"))
     print("Body:", response.get("body"))
+
+
+def find_gemini_name():
+    for name in GEMINI_CLIENT_NAMES:
+        if hasattr(lambda_function, name):
+            return name
+    return None
+
+
+def build_gemini_mock(ai_result):
+    """Fake Gemini client that works with the google-genai SDK style:
+    client.models.generate_content(...) -> response.text
+    """
+    ai_text = json.dumps(ai_result)
+
+    response = MagicMock()
+    response.text = ai_text
+
+    # Also cover the raw candidates/parts response shape
+    part = MagicMock()
+    part.text = ai_text
+    candidate = MagicMock()
+    candidate.content.parts = [part]
+    response.candidates = [candidate]
+
+    gemini_mock = MagicMock()
+    gemini_mock.models.generate_content.return_value = response
+    return gemini_mock
 
 
 def setup_mocks():
@@ -33,20 +73,18 @@ def setup_mocks():
         ]
     }
 
-    mock_bedrock_response = {
-        "output": {
-            "message": {
-                "content": [
-                    {"text": json.dumps(mock_ai_result)}
-                ]
-            }
-        }
-    }
+    gemini_name = find_gemini_name()
+    if gemini_name is None:
+        print(
+            "Could not find the Gemini client in lambda_function.py.\n"
+            f"Tried: {', '.join(GEMINI_CLIENT_NAMES)}.\n"
+            "Add your client's variable name to GEMINI_CLIENT_NAMES."
+        )
+        return mock_table
 
-    bedrock_mock = MagicMock()
-    bedrock_mock.converse.return_value = mock_bedrock_response
+    gemini_mock = build_gemini_mock(mock_ai_result)
 
-    with patch.object(lambda_function, "bedrock", bedrock_mock):
+    with patch.object(lambda_function, gemini_name, gemini_mock):
         with patch.object(lambda_function, "table", mock_table):
             run_tests(mock_table)
 
@@ -147,7 +185,7 @@ def run_tests(mock_table):
 
 def main():
     print("Bijli Gayi - Local Test Runner")
-    print("Using mocked Bedrock and DynamoDB.")
+    print("Using mocked Gemini and DynamoDB.")
     setup_mocks()
 
 
