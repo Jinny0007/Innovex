@@ -1,116 +1,47 @@
-AWSTemplateFormatVersion: "2010-09-09"
+# This AWS SAM template has been generated from your function's configuration.
+# If your function has one or more triggers, note that the AWS resources
+# associated with these triggers aren't fully specified in this template and
+# include placeholder values. Open this template in your favorite IDE and modify
+# it to specify a serverless application with other AWS resources.
+#
+# - SAM automatically generates permissions to interact with the resources
+#   defined in this template. If your function needs additional permissions, add
+#   Policies to the AWS::Serverless::Function resource.
+AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: >
-  Bijli Gayi - Power-cut helper app backend.
-  Lambda + Function URL + API Gateway HTTP API + DynamoDB + Amazon Bedrock (Nova Lite).
-
-# You can override these at deploy time with: sam deploy --parameter-overrides ModelId=...
-Parameters:
-  ModelId:
-    Type: String
-    Default: amazon.nova-lite-v1:0
-    Description: Bedrock model ID to use for the power-cut plan.
-
-Globals:
-  Function:
-    Timeout: 30
-    MemorySize: 256
-    Runtime: python3.12
-
+Description: An AWS Serverless Application Model (SAM) template describing your function.
 Resources:
-  # --- DynamoDB table to store plan requests per home ---
-  HomesTable:
-    Type: AWS::DynamoDB::Table
-    Properties:
-      TableName: Homes
-      BillingMode: PAY_PER_REQUEST
-      AttributeDefinitions:
-        - AttributeName: home_id
-          AttributeType: S
-      KeySchema:
-        - AttributeName: home_id
-          KeyType: HASH
-
-  # --- API Gateway HTTP API (gives an execute-api URL for the hackathon) ---
-  BijliApi:
-    Type: AWS::Serverless::HttpApi
-    Properties:
-      StageName: prod
-      CorsConfiguration:
-        AllowOrigins:
-          - "*"
-        AllowHeaders:
-          - "Content-Type"
-        AllowMethods:
-          - GET
-          - POST
-          - OPTIONS
-
-  # --- Lambda function ---
-  BijliGayiFunction:
+  Bijligayi:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: bijli-gayi-backend
-      CodeUri: .
-      Handler: lambda_function.lambda_handler
-      Description: Handles power-cut plans (Bedrock) and meter checks.
+      Architectures:
+        - x86_64
+      CodeUri: ./src
+      Description: ''
       Environment:
         Variables:
-          MODEL_ID: !Ref ModelId
-          TABLE_NAME: !Ref HomesTable
-      Policies:
-        # Allow writing/reading items in the Homes table
-        - DynamoDBCrudPolicy:
-            TableName: !Ref HomesTable
-        # Allow calling the Bedrock model
-        - Statement:
-            - Effect: Allow
-              Action:
-                - bedrock:InvokeModel
-              Resource:
-                # Allow invoking the configured model in this region/account.
-                # Using wildcard for account to keep template portable.
-                - !Sub "arn:aws:bedrock:${AWS::Region}::foundation-model/*"
-      # Function URL = a simple HTTPS endpoint (no API Gateway needed)
-      FunctionUrlConfig:
-        AuthType: NONE
-        Cors:
-          AllowOrigins:
-            - "*"
-          AllowHeaders:
-            - "Content-Type"
-          AllowMethods:
-            - "GET"
-            - "POST"
-
-      # API Gateway routes. The Lambda handles both routes with the "action" field.
+          GEMINI_API_KEY: 'GEMINI_API_KEY'
+          Homes: Homes
+      EphemeralStorage:
+        Size: 512
+      Handler: lambda_function.lambda_handler
+      LoggingConfig:
+        LogFormat: Text
+        LogGroup: /aws/lambda/Bijli-gayi
+      MemorySize: 256
+      PackageType: Zip
+      RecursiveLoop: Terminate
+      Runtime: python3.15
+      RuntimeManagementConfig:
+        UpdateRuntimeOn: Auto
+      SnapStart:
+        ApplyOn: None
+      Tags: {}
+      Timeout: 30
+      Tracing: PassThrough
       Events:
-        RootRoute:
+        Trigger1Event:
           Type: HttpApi
           Properties:
-            ApiId: BijliApi
-            Path: /
             Method: ANY
-        ProxyRoute:
-          Type: HttpApi
-          Properties:
-            ApiId: BijliApi
-            Path: /{proxy+}
-            Method: ANY
-
-Outputs:
-  FunctionUrl:
-    Description: "Lambda Function URL endpoint for the Bijli Gayi backend"
-    Value: !GetAtt BijliGayiFunctionUrl.FunctionUrl
-
-  ApiUrl:
-    Description: "API Gateway HTTP API endpoint for the Bijli Gayi backend"
-    Value: !Sub "https://${BijliApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
-
-  FunctionArn:
-    Description: "Lambda function ARN"
-    Value: !GetAtt BijliGayiFunction.Arn
-
-  HomesTableName:
-    Description: "DynamoDB table name"
-    Value: !Ref HomesTable
+            Path: /suggest
